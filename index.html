@@ -1,0 +1,1201 @@
+<!DOCTYPE html>
+<html lang="en" class="dark scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SysMon Lab — OS Resource Utilization Dashboard</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            cpu: '#3b82f6',
+            ram: '#8b5cf6',
+            disk: '#10b981',
+            proc: '#f59e0b',
+            surface: '#0f172a',
+            panel: '#111827',
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    body {
+      background-color: #060913;
+      color: #e2e8f0;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+
+    /* Subtle glassmorphism panel */
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+
+    /* Glow accents */
+    .glow-cpu { box-shadow: 0 0 24px -8px rgba(59, 130, 246, 0.45); }
+    .glow-ram { box-shadow: 0 0 24px -8px rgba(139, 92, 246, 0.45); }
+    .glow-disk { box-shadow: 0 0 24px -8px rgba(16, 185, 129, 0.45); }
+    .glow-proc { box-shadow: 0 0 24px -8px rgba(245, 158, 11, 0.45); }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #0b1120; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+    /* Grid background pattern */
+    .bg-grid {
+      background-image: linear-gradient(to right, rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+                        linear-gradient(to bottom, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+      background-size: 32px 32px;
+    }
+
+    /* Print Styles */
+    @media print {
+      body { background: #ffffff !important; color: #000000 !important; }
+      .no-print { display: none !important; }
+      .glass-panel {
+        background: #ffffff !important;
+        border: 1px solid #cbd5e1 !important;
+        box-shadow: none !important;
+      }
+      input[type="number"] {
+        border: none !important;
+        color: #000000 !important;
+        background: transparent !important;
+      }
+    }
+
+    /* Number input clean look */
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      opacity: 0.4;
+    }
+  </style>
+</head>
+<body class="bg-grid min-h-screen antialiased selection:bg-blue-500/30 selection:text-blue-200">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none no-print"></div>
+
+  <!-- Sticky Top Navigation -->
+  <header class="sticky top-0 z-40 glass-panel border-b border-slate-800/80 no-print">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <a href="#overview" class="flex items-center gap-3 group">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 via-violet-500 to-emerald-500 p-[1.5px]">
+          <div class="w-full h-full rounded-[10px] bg-slate-950 flex items-center justify-center">
+            <i data-lucide="activity" class="w-5 h-5 text-blue-400 group-hover:scale-110 transition-transform"></i>
+          </div>
+        </div>
+        <div>
+          <span class="font-bold text-slate-100 tracking-tight text-sm sm:text-base block leading-none">SysMon<span class="text-blue-400">Lab</span></span>
+          <span class="text-[11px] font-mono text-slate-400 hidden sm:block">OS Resource Telemetry</span>
+        </div>
+      </a>
+
+      <!-- Desktop Nav Links -->
+      <nav class="hidden md:flex items-center gap-1 text-sm font-medium">
+        <a href="#overview" class="px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/70 transition">Overview</a>
+        <a href="#simulator" class="px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/70 transition">Simulator</a>
+        <a href="#comparison" class="px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/70 transition">Comparison</a>
+        <a href="#procedure" class="px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/70 transition">Procedure</a>
+        <a href="#analysis" class="px-3 py-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/70 transition">Analysis</a>
+      </nav>
+
+      <!-- Live Indicator & Quick Action -->
+      <div class="flex items-center gap-2 sm:gap-3">
+        <div class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/90 border border-slate-700/70 text-xs font-mono">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span id="nav-status-label" class="text-slate-300">LIVE · 1000ms</span>
+        </div>
+        <button id="mobile-menu-btn" class="md:hidden p-2 rounded-lg text-slate-300 hover:bg-slate-800 transition" aria-label="Toggle Menu">
+          <i data-lucide="menu" class="w-5 h-5"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Nav Drawer -->
+    <div id="mobile-menu" class="hidden md:hidden border-t border-slate-800 px-4 py-3 space-y-1 bg-slate-950/95">
+      <a href="#overview" class="block px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800">Overview</a>
+      <a href="#simulator" class="block px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800">Simulator</a>
+      <a href="#comparison" class="block px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800">Comparison Matrix</a>
+      <a href="#procedure" class="block px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800">Lab Procedure</a>
+      <a href="#analysis" class="block px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800">Analysis & Findings</a>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-14">
+
+    <!-- 1. HERO / EXPERIMENT OVERVIEW -->
+    <section id="overview" class="scroll-mt-24 pt-2">
+      <div class="glass-panel rounded-3xl p-6 sm:p-10 relative overflow-hidden">
+        <!-- Decorative Ambient Gradients -->
+        <div class="absolute -top-24 -right-24 w-80 h-80 bg-blue-500/15 rounded-full blur-3xl pointer-events-none"></div>
+        <div class="absolute -bottom-24 -left-24 w-80 h-80 bg-violet-500/15 rounded-full blur-3xl pointer-events-none"></div>
+
+        <div class="relative z-10 max-w-4xl space-y-6">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-300 text-xs font-mono font-medium">
+            <i data-lucide="flask-conical" class="w-3.5 h-3.5"></i>
+            Operating Systems Lab Experiment
+          </div>
+
+          <h1 class="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-tight">
+            System Resource Utilization: <span class="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-violet-400 to-emerald-400">Baseline vs. Multi-App Load</span>
+          </h1>
+
+          <p class="text-slate-300 text-base sm:text-lg leading-relaxed max-w-3xl">
+            Observe and record <strong class="text-blue-400">CPU utilization</strong>, <strong class="text-violet-400">memory usage</strong>, <strong class="text-emerald-400">disk activity</strong>, and <strong class="text-amber-400">running processes</strong> using Task Manager / System Monitor before and after executing multiple applications, and compare the changes in system resource usage.
+          </p>
+
+          <!-- CTAs -->
+          <div class="flex flex-wrap items-center gap-3 pt-2 no-print">
+            <a href="#simulator" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition shadow-lg shadow-blue-600/25">
+              <i data-lucide="gauge" class="w-4 h-4"></i>
+              Launch Live Simulator
+            </a>
+            <a href="#comparison" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 font-semibold text-sm transition">
+              <i data-lucide="table-2" class="w-4 h-4"></i>
+              Open Observation Recorder
+            </a>
+            <a href="#procedure" class="inline-flex items-center gap-2 px-4 py-3 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800/60 font-medium text-sm transition">
+              <i data-lucide="book-open" class="w-4 h-4"></i>
+              View OS Lab Guides
+            </a>
+          </div>
+        </div>
+
+        <!-- Objective / Hypothesis / Tools Grid -->
+        <div class="relative z-10 grid grid-cols-1 md:grid-cols-3 gap-4 mt-8 pt-8 border-t border-slate-800/80">
+          <div class="p-4 rounded-2xl bg-slate-900/60 border border-slate-800">
+            <div class="flex items-center gap-2 text-blue-400 font-semibold text-sm mb-2">
+              <i data-lucide="target" class="w-4 h-4"></i> Objective
+            </div>
+            <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">
+              Quantify how launching concurrent user applications impacts processor scheduling, volatile RAM allocation, storage I/O bandwidth, and active OS process counts compared to an idle baseline.
+            </p>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-900/60 border border-slate-800">
+            <div class="flex items-center gap-2 text-violet-400 font-semibold text-sm mb-2">
+              <i data-lucide="lightbulb" class="w-4 h-4"></i> Hypothesis
+            </div>
+            <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">
+              Executing multiple resource-intensive apps will cause immediate spikes in Disk I/O (loading binaries), a sustained increase in RAM & process count (child threads/tabs), and elevated CPU utilization.
+            </p>
+          </div>
+          <div class="p-4 rounded-2xl bg-slate-900/60 border border-slate-800">
+            <div class="flex items-center gap-2 text-emerald-400 font-semibold text-sm mb-2">
+              <i data-lucide="monitor-cog" class="w-4 h-4"></i> Native OS Tools
+            </div>
+            <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">
+              <strong class="text-slate-200">Windows:</strong> Task Manager (<code class="font-mono text-xs text-blue-300">Ctrl+Shift+Esc</code>)<br/>
+              <strong class="text-slate-200">Linux:</strong> System Monitor / <code class="font-mono text-xs text-emerald-300">htop</code><br/>
+              <strong class="text-slate-200">macOS:</strong> Activity Monitor
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. INTERACTIVE SYSTEM MONITOR SIMULATOR -->
+    <section id="simulator" class="scroll-mt-24 space-y-6">
+      <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div>
+          <div class="text-xs font-mono uppercase tracking-widest text-blue-400 mb-1">Interactive Lab Sandbox</div>
+          <h2 class="text-2xl sm:text-3xl font-bold text-white tracking-tight">System Monitor Simulator</h2>
+          <p class="text-slate-400 text-sm mt-1">
+            Toggle simulated applications below to observe real-time changes in telemetry, then capture snapshots directly into your comparison table.
+          </p>
+        </div>
+
+        <!-- Preset Mode & Snapshot Controls -->
+        <div class="flex flex-wrap items-center gap-2 no-print">
+          <button id="btn-mode-idle" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition flex items-center gap-1.5">
+            <i data-lucide="moon" class="w-3.5 h-3.5 text-blue-400"></i> Idle (Baseline)
+          </button>
+          <button id="btn-mode-load" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition flex items-center gap-1.5">
+            <i data-lucide="flame" class="w-3.5 h-3.5 text-amber-400"></i> Under Load
+          </button>
+          <div class="h-6 w-px bg-slate-700 mx-1 hidden sm:block"></div>
+          <button id="btn-capture-before" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-300 transition flex items-center gap-1.5">
+            <i data-lucide="camera" class="w-3.5 h-3.5"></i> Capture as Before
+          </button>
+          <button id="btn-capture-after" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/40 text-violet-300 transition flex items-center gap-1.5">
+            <i data-lucide="camera" class="w-3.5 h-3.5"></i> Capture as After
+          </button>
+        </div>
+      </div>
+
+      <!-- Application Launcher Dock -->
+      <div class="glass-panel rounded-2xl p-4 sm:p-5 no-print">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs font-mono uppercase tracking-wider text-slate-400 flex items-center gap-2">
+            <i data-lucide="app-window" class="w-4 h-4 text-slate-300"></i>
+            Simulated Application Launcher <span class="text-slate-500">(Click to Launch / Close)</span>
+          </span>
+          <span id="active-apps-count" class="text-xs font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-0.5 rounded-full">0 User Apps Running</span>
+        </div>
+        <div id="app-launcher-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </div>
+
+      <!-- 4 Live Telemetry KPI & Sparkline Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <!-- CPU Card -->
+        <div class="glass-panel glow-cpu rounded-2xl p-5 flex flex-col justify-between">
+          <div class="flex items-start justify-between">
+            <div>
+              <span class="text-xs font-mono uppercase tracking-wider text-blue-400 flex items-center gap-1.5">
+                <i data-lucide="cpu" class="w-3.5 h-3.5"></i> CPU Utilization
+              </span>
+              <div class="mt-2 flex items-baseline gap-2">
+                <span id="metric-cpu" class="text-3xl font-bold font-mono text-white">6%</span>
+                <span class="text-xs font-mono text-slate-400">8 Cores · 3.6 GHz</span>
+              </div>
+            </div>
+            <span id="badge-cpu" class="text-[11px] font-mono px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-300 border border-blue-500/30">IDLE</span>
+          </div>
+          <div class="h-24 mt-4 w-full">
+            <canvas id="chart-cpu"></canvas>
+          </div>
+        </div>
+
+        <!-- RAM Card -->
+        <div class="glass-panel glow-ram rounded-2xl p-5 flex flex-col justify-between">
+          <div class="flex items-start justify-between">
+            <div>
+              <span class="text-xs font-mono uppercase tracking-wider text-violet-400 flex items-center gap-1.5">
+                <i data-lucide="memory-stick" class="w-3.5 h-3.5"></i> Memory (RAM)
+              </span>
+              <div class="mt-2 flex items-baseline gap-2">
+                <span id="metric-ram-pct" class="text-3xl font-bold font-mono text-white">24%</span>
+                <span id="metric-ram-gb" class="text-xs font-mono text-slate-400">3.8 / 16.0 GB</span>
+              </div>
+            </div>
+            <span id="badge-ram" class="text-[11px] font-mono px-2 py-0.5 rounded-md bg-violet-500/15 text-violet-300 border border-violet-500/30">NORMAL</span>
+          </div>
+          <div class="h-24 mt-4 w-full">
+            <canvas id="chart-ram"></canvas>
+          </div>
+        </div>
+
+        <!-- Disk Card -->
+        <div class="glass-panel glow-disk rounded-2xl p-5 flex flex-col justify-between">
+          <div class="flex items-start justify-between">
+            <div>
+              <span class="text-xs font-mono uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                <i data-lucide="hard-drive" class="w-3.5 h-3.5"></i> Disk Activity
+              </span>
+              <div class="mt-2 flex items-baseline gap-2">
+                <span id="metric-disk-pct" class="text-3xl font-bold font-mono text-white">2%</span>
+                <span id="metric-disk-mb" class="text-xs font-mono text-slate-400">4.2 MB/s</span>
+              </div>
+            </div>
+            <span id="badge-disk" class="text-[11px] font-mono px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">NVMe SSD</span>
+          </div>
+          <div class="h-24 mt-4 w-full">
+            <canvas id="chart-disk"></canvas>
+          </div>
+        </div>
+
+        <!-- Processes Card -->
+        <div class="glass-panel glow-proc rounded-2xl p-5 flex flex-col justify-between">
+          <div class="flex items-start justify-between">
+            <div>
+              <span class="text-xs font-mono uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                <i data-lucide="layers" class="w-3.5 h-3.5"></i> Processes
+              </span>
+              <div class="mt-2 flex items-baseline gap-2">
+                <span id="metric-proc-total" class="text-3xl font-bold font-mono text-white">118</span>
+                <span id="metric-proc-bg" class="text-xs font-mono text-slate-400">104 background</span>
+              </div>
+            </div>
+            <span id="badge-proc" class="text-[11px] font-mono px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">ACTIVE</span>
+          </div>
+          <div class="h-24 mt-4 w-full">
+            <canvas id="chart-proc"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Dynamic Processes Table -->
+      <div class="glass-panel rounded-2xl overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 class="font-semibold text-white flex items-center gap-2">
+              <i data-lucide="list-tree" class="w-4 h-4 text-amber-400"></i>
+              Live Processes Table
+            </h3>
+            <p class="text-xs text-slate-400 mt-0.5">Click any column header to sort. Filter by name or terminate user apps directly.</p>
+          </div>
+          <div class="relative w-full sm:w-64 no-print">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input id="process-search" type="text" placeholder="Filter processes..." class="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-900 border border-slate-700/80 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500 transition" />
+          </div>
+        </div>
+
+        <div class="overflow-x-auto max-h-96 overflow-y-auto">
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-slate-900/90 sticky top-0 z-10 text-xs font-mono uppercase tracking-wider text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="px-4 py-3 cursor-pointer hover:text-white select-none" data-sort="pid">PID <span class="sort-ind"></span></th>
+                <th class="px-4 py-3 cursor-pointer hover:text-white select-none" data-sort="name">Application / Process <span class="sort-ind"></span></th>
+                <th class="px-4 py-3 cursor-pointer hover:text-white select-none" data-sort="status">Status <span class="sort-ind"></span></th>
+                <th class="px-4 py-3 cursor-pointer hover:text-white select-none text-right" data-sort="cpu">CPU % <span class="sort-ind"></span></th>
+                <th class="px-4 py-3 cursor-pointer hover:text-white select-none text-right" data-sort="mem">Memory (MB) <span class="sort-ind"></span></th>
+                <th class="px-4 py-3 cursor-pointer hover:text-white select-none text-right" data-sort="disk">Disk (MB/s) <span class="sort-ind"></span></th>
+                <th class="px-4 py-3 text-right no-print">Action</th>
+              </tr>
+            </thead>
+            <tbody id="processes-tbody" class="divide-y divide-slate-800/70 text-sm">
+              <!-- Populated dynamically by JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. DATA RECORDING & COMPARISON MATRIX -->
+    <section id="comparison" class="scroll-mt-24 space-y-6">
+      <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div>
+          <div class="text-xs font-mono uppercase tracking-widest text-violet-400 mb-1">Lab Observation Sheet</div>
+          <h2 class="text-2xl sm:text-3xl font-bold text-white tracking-tight">Data Recording & Comparison Matrix</h2>
+          <p class="text-slate-400 text-sm mt-1">
+            Capture values from the simulator above or manually type your own readings from Task Manager / System Monitor. Changes calculate Δ and %Δ automatically.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 no-print">
+          <button id="btn-reset-sample" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition flex items-center gap-1.5">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Reset Sample Data
+          </button>
+          <button id="btn-export-csv" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 transition flex items-center gap-1.5">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i> Export CSV
+          </button>
+          <button onclick="window.print()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white transition flex items-center gap-1.5">
+            <i data-lucide="printer" class="w-3.5 h-3.5"></i> Print Report
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <!-- Editable Comparison Table -->
+        <div class="xl:col-span-7 glass-panel rounded-2xl overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-slate-900/90 text-xs font-mono uppercase tracking-wider text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th class="px-4 py-3.5">System Metric</th>
+                  <th class="px-4 py-3.5 text-blue-400">Baseline (Before)</th>
+                  <th class="px-4 py-3.5 text-violet-400">Multi-App (After)</th>
+                  <th class="px-4 py-3.5 text-right">Change (Δ)</th>
+                  <th class="px-4 py-3.5 text-right">% Change (%Δ)</th>
+                </tr>
+              </thead>
+              <tbody id="comparison-tbody" class="divide-y divide-slate-800/70 text-sm">
+                <!-- Populated by JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Side-by-Side Comparison Bar Chart -->
+        <div class="xl:col-span-5 glass-panel rounded-2xl p-5">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold text-white text-sm flex items-center gap-2">
+              <i data-lucide="bar-chart-3" class="w-4 h-4 text-emerald-400"></i>
+              Before vs. After Visualization
+            </h3>
+            <span class="text-[11px] font-mono text-slate-400">Normalized / Direct</span>
+          </div>
+          <div class="h-72 w-full">
+            <canvas id="chart-comparison"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. STEP-BY-STEP LAB PROCEDURE & GUIDE -->
+    <section id="procedure" class="scroll-mt-24 space-y-6">
+      <div>
+        <div class="text-xs font-mono uppercase tracking-widest text-emerald-400 mb-1">Cross-Platform Methodology</div>
+        <h2 class="text-2xl sm:text-3xl font-bold text-white tracking-tight">Step-by-Step Lab Procedure</h2>
+        <p class="text-slate-400 text-sm mt-1">Follow the instructions for your operating system to collect accurate real-world measurements.</p>
+      </div>
+
+      <div class="glass-panel rounded-2xl overflow-hidden">
+        <!-- OS Tabs -->
+        <div class="flex border-b border-slate-800 bg-slate-900/60 overflow-x-auto no-print">
+          <button class="os-tab-btn px-6 py-3.5 text-sm font-semibold border-b-2 border-blue-500 text-blue-400 bg-slate-800/40 whitespace-nowrap flex items-center gap-2" data-os="windows">
+            <i data-lucide="monitor" class="w-4 h-4"></i> Windows (Task Manager)
+          </button>
+          <button class="os-tab-btn px-6 py-3.5 text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap flex items-center gap-2" data-os="linux">
+            <i data-lucide="terminal" class="w-4 h-4"></i> Linux (System Monitor / htop)
+          </button>
+          <button class="os-tab-btn px-6 py-3.5 text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap flex items-center gap-2" data-os="macos">
+            <i data-lucide="laptop" class="w-4 h-4"></i> macOS (Activity Monitor)
+          </button>
+        </div>
+
+        <!-- Tab Panels -->
+        <div id="os-tab-content" class="p-6 sm:p-8">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. ANALYSIS & KEY FINDINGS -->
+    <section id="analysis" class="scroll-mt-24 space-y-6">
+      <div>
+        <div class="text-xs font-mono uppercase tracking-widest text-amber-400 mb-1">Interpretation & Theory</div>
+        <h2 class="text-2xl sm:text-3xl font-bold text-white tracking-tight">Analysis & Key Findings</h2>
+        <p class="text-slate-400 text-sm mt-1">Understand why system resources fluctuate under load and review the automated conclusion based on your recorded data.</p>
+      </div>
+
+      <!-- Dynamic Automated Conclusion Banner -->
+      <div class="glass-panel rounded-2xl p-6 border-l-4 border-l-blue-500 relative overflow-hidden">
+        <div class="flex items-start gap-4">
+          <div class="p-2.5 rounded-xl bg-blue-500/15 text-blue-400 shrink-0">
+            <i data-lucide="sparkles" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="font-semibold text-white text-base mb-1">Automated Lab Conclusion <span class="text-xs font-mono font-normal text-blue-400 ml-1">(Live-Synced with Table)</span></h3>
+            <p id="auto-conclusion-text" class="text-sm text-slate-300 leading-relaxed">
+              Calculating your experiment results...
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Educational Theory Cards -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="glass-panel rounded-2xl p-5 space-y-2 border-t-2 border-t-blue-500/70">
+          <h4 class="font-semibold text-white flex items-center gap-2">
+            <i data-lucide="cpu" class="w-4 h-4 text-blue-400"></i> CPU Context Switching & Scheduling
+          </h4>
+          <p class="text-sm text-slate-400 leading-relaxed">
+            When multiple applications run concurrently, the OS scheduler rapidly switches CPU cores between runnable threads using time-slicing (preemptive multitasking). Each switch incurs slight register-saving overhead, raising overall CPU % even when individual apps appear idle.
+          </p>
+        </div>
+
+        <div class="glass-panel rounded-2xl p-5 space-y-2 border-t-2 border-t-violet-500/70">
+          <h4 class="font-semibold text-white flex items-center gap-2">
+            <i data-lucide="memory-stick" class="w-4 h-4 text-violet-400"></i> RAM Allocation & Virtual Memory
+          </h4>
+          <p class="text-sm text-slate-400 leading-relaxed">
+            Operating systems allocate physical RAM for application binaries, heap objects, and disk caches. If working-set memory nears 100%, the OS performs <strong class="text-slate-200">page swapping</strong> (moving cold pages to the pagefile/swap space on disk), which dramatically slows down responsiveness.
+          </p>
+        </div>
+
+        <div class="glass-panel rounded-2xl p-5 space-y-2 border-t-2 border-t-emerald-500/70">
+          <h4 class="font-semibold text-white flex items-center gap-2">
+            <i data-lucide="hard-drive" class="w-4 h-4 text-emerald-400"></i> Disk I/O: Startup Spikes vs. Steady State
+          </h4>
+          <p class="text-sm text-slate-400 leading-relaxed">
+            Disk utilization spikes sharply when applications launch because executables, shared libraries, and assets must be read from storage into RAM. Once cached in memory, steady-state disk activity drops back down unless the app writes logs, renders video, or archives files.
+          </p>
+        </div>
+
+        <div class="glass-panel rounded-2xl p-5 space-y-2 border-t-2 border-t-amber-500/70">
+          <h4 class="font-semibold text-white flex items-center gap-2">
+            <i data-lucide="layers" class="w-4 h-4 text-amber-400"></i> Multi-Process Isolation (Browsers & Electron)
+          </h4>
+          <p class="text-sm text-slate-400 leading-relaxed">
+            Opening just 1 browser or IDE can spawn 10–25+ child processes. Modern apps isolate tabs, GPU rendering, network services, and extensions into separate processes so a single crash doesn't bring down the entire application—increasing both process count and memory footprint.
+          </p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="border-t border-slate-800/80 mt-16 py-8 text-center text-xs text-slate-500 font-mono">
+    <p>SysMonLab · Interactive Operating Systems Telemetry Experiment · Built for Education & Lab Reporting</p>
+  </footer>
+
+  <!-- APPLICATION SCRIPT -->
+  <script>
+    /*************************************************************************
+     * 1. STATE & CONSTANTS
+     *************************************************************************/
+    const TOTAL_RAM_GB = 16.0;
+    const MAX_POINTS = 25;
+
+    // Base OS processes always running
+    const BASE_PROCESSES = [
+      { pid: 4, name: 'System / Kernel', status: 'Running', cpu: 1.2, mem: 145, disk: 0.4, isSystem: true },
+      { pid: 512, name: 'Window Manager (DWM/Wayland)', status: 'Running', cpu: 1.8, mem: 310, disk: 0.1, isSystem: true },
+      { pid: 892, name: 'Audio & Network Services', status: 'Running', cpu: 0.6, mem: 185, disk: 0.2, isSystem: true },
+      { pid: 1024, name: 'Security / Defender Daemon', status: 'Running', cpu: 0.9, mem: 420, disk: 1.1, isSystem: true },
+      { pid: 1180, name: 'File Explorer / Shell', status: 'Running', cpu: 0.5, mem: 260, disk: 0.3, isSystem: true },
+      { pid: 1450, name: 'System Telemetry & Indexing', status: 'Sleeping', cpu: 0.4, mem: 190, disk: 1.8, isSystem: true },
+    ];
+
+    // Simulated user applications that can be toggled on/off
+    const SIMULATED_APPS = [
+      {
+        id: 'browser',
+        name: 'Web Browser (12 Tabs)',
+        icon: 'globe',
+        color: 'text-blue-400',
+        pid: 4120,
+        cpu: 18.5,
+        mem: 2450,
+        disk: 4.5,
+        procs: 18,
+        bgProcs: 12,
+        desc: 'Multi-process tabs, GPU compositor & media streams'
+      },
+      {
+        id: 'ide',
+        name: 'Code IDE + Compiler',
+        icon: 'code-2',
+        color: 'text-violet-400',
+        pid: 5340,
+        cpu: 22.0,
+        mem: 1980,
+        disk: 18.2,
+        procs: 14,
+        bgProcs: 9,
+        desc: 'Language server, Electron renderer & build watcher'
+      },
+      {
+        id: 'video',
+        name: 'Video Editor (1080p)',
+        icon: 'film',
+        color: 'text-pink-400',
+        pid: 6780,
+        cpu: 28.4,
+        mem: 3120,
+        disk: 42.6,
+        procs: 7,
+        bgProcs: 5,
+        desc: 'Timeline decode, GPU preview & cache I/O'
+      },
+      {
+        id: 'game',
+        name: 'Local 3D Game',
+        icon: 'gamepad-2',
+        color: 'text-amber-400',
+        pid: 7810,
+        cpu: 34.0,
+        mem: 3650,
+        disk: 14.0,
+        procs: 6,
+        bgProcs: 3,
+        desc: 'High frame-rate render loop & asset streaming'
+      },
+      {
+        id: 'music',
+        name: 'Music Streaming App',
+        icon: 'music',
+        color: 'text-emerald-400',
+        pid: 8290,
+        cpu: 3.2,
+        mem: 420,
+        disk: 1.4,
+        procs: 5,
+        bgProcs: 4,
+        desc: 'Audio decoding & network buffering'
+      },
+      {
+        id: 'archive',
+        name: 'File Compression (7z/ZIP)',
+        icon: 'archive',
+        color: 'text-cyan-400',
+        pid: 9104,
+        cpu: 19.6,
+        mem: 680,
+        disk: 88.5,
+        procs: 3,
+        bgProcs: 2,
+        desc: 'Heavy sequential disk read/write & CPU LZMA'
+      }
+    ];
+
+    let activeAppIds = new Set();
+    let currentMetrics = { cpu: 6, ramGb: 3.8, ramPct: 24, diskPct: 2, diskMb: 4.2, totalProcs: 118, bgProcs: 104 };
+    let sortConfig = { key: 'cpu', dir: 'desc' };
+    let searchQuery = '';
+
+    // History arrays for live sparkline charts
+    const timeLabels = Array(MAX_POINTS).fill('');
+    const history = {
+      cpu: Array(MAX_POINTS).fill(6),
+      ram: Array(MAX_POINTS).fill(24),
+      disk: Array(MAX_POINTS).fill(2),
+      proc: Array(MAX_POINTS).fill(118),
+    };
+
+    // Comparison Table Data (editable)
+    const SAMPLE_COMPARISON = [
+      { id: 'cpu', label: 'CPU Utilization', unit: '%', color: '#3b82f6', before: 6.0, after: 68.4 },
+      { id: 'ramGb', label: 'Memory Usage (GB)', unit: 'GB', color: '#8b5cf6', before: 3.8, after: 11.4 },
+      { id: 'ramPct', label: 'Memory Usage (%)', unit: '%', color: '#a78bfa', before: 24.0, after: 71.3 },
+      { id: 'diskPct', label: 'Disk Activity', unit: '%', color: '#10b981', before: 2.0, after: 54.0 },
+      { id: 'totalProcs', label: 'Running Processes', unit: 'count', color: '#f59e0b', before: 118, after: 165 },
+      { id: 'bgProcs', label: 'Background Processes', unit: 'count', color: '#fbbf24', before: 104, after: 136 },
+    ];
+
+    let comparisonData = JSON.parse(JSON.stringify(SAMPLE_COMPARISON));
+
+    /*************************************************************************
+     * 2. TOAST NOTIFICATION HELPER
+     *************************************************************************/
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        info: 'border-blue-500/40 bg-slate-900/95 text-blue-200',
+        success: 'border-emerald-500/40 bg-slate-900/95 text-emerald-200',
+        violet: 'border-violet-500/40 bg-slate-900/95 text-violet-200',
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl border text-xs font-medium shadow-xl backdrop-blur-md transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      requestAnimationFrame(() => el.classList.remove('translate-y-2', 'opacity-0'));
+      setTimeout(() => {
+        el.classList.add('translate-y-2', 'opacity-0');
+        setTimeout(() => el.remove(), 300);
+      }, 2800);
+    }
+
+    /*************************************************************************
+     * 3. CHART.JS INITIALIZATION
+     *************************************************************************/
+    let cpuChart, ramChart, diskChart, procChart, comparisonChart;
+
+    function createSparkline(canvasId, color, bgColor, data, maxVal) {
+      const ctx = document.getElementById(canvasId).getContext('2d');
+      return new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: timeLabels,
+          datasets: [{
+            data: data,
+            borderColor: color,
+            backgroundColor: bgColor,
+            borderWidth: 2,
+            fill: true,
+            tension: 0.35,
+            pointRadius: 0,
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 300 },
+          plugins: { legend: { display: false }, tooltip: { enabled: false } },
+          scales: {
+            x: { display: false },
+            y: {
+              display: false,
+              min: 0,
+              max: maxVal
+            }
+          }
+        }
+      });
+    }
+
+    function initCharts() {
+      cpuChart = createSparkline('chart-cpu', '#3b82f6', 'rgba(59, 130, 246, 0.16)', history.cpu, 100);
+      ramChart = createSparkline('chart-ram', '#8b5cf6', 'rgba(139, 92, 246, 0.16)', history.ram, 100);
+      diskChart = createSparkline('chart-disk', '#10b981', 'rgba(16, 185, 129, 0.16)', history.disk, 100);
+      procChart = createSparkline('chart-proc', '#f59e0b', 'rgba(245, 158, 11, 0.16)', history.proc, 220);
+
+      const compCtx = document.getElementById('chart-comparison').getContext('2d');
+      comparisonChart = new Chart(compCtx, {
+        type: 'bar',
+        data: {
+          labels: ['CPU (%)', 'RAM (%)', 'Disk (%)', 'Processes'],
+          datasets: [
+            {
+              label: 'Before (Baseline)',
+              data: [6, 24, 2, 118],
+              backgroundColor: 'rgba(59, 130, 246, 0.78)',
+              borderColor: '#3b82f6',
+              borderWidth: 1,
+              borderRadius: 6,
+            },
+            {
+              label: 'After (Multi-App)',
+              data: [68.4, 71.3, 54, 165],
+              backgroundColor: 'rgba(139, 92, 246, 0.85)',
+              borderColor: '#8b5cf6',
+              borderWidth: 1,
+              borderRadius: 6,
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              labels: { color: '#cbd5e1', font: { family: 'Inter', size: 12 } }
+            },
+            tooltip: {
+              backgroundColor: '#0f172a',
+              borderColor: '#334155',
+              borderWidth: 1,
+              titleColor: '#f8fafc',
+              bodyColor: '#cbd5e1',
+            }
+          },
+          scales: {
+            x: {
+              ticks: { color: '#94a3b8', font: { family: 'Inter', size: 11 } },
+              grid: { color: 'rgba(148, 163, 184, 0.08)' }
+            },
+            y: {
+              beginAtZero: true,
+              ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 11 } },
+              grid: { color: 'rgba(148, 163, 184, 0.08)' }
+            }
+          }
+        }
+      });
+    }
+
+    /*************************************************************************
+     * 4. SIMULATOR LOGIC & APPLICATION LAUNCHER
+     *************************************************************************/
+    function renderAppLauncher() {
+      const grid = document.getElementById('app-launcher-grid');
+      grid.innerHTML = SIMULATED_APPS.map(app => {
+        const running = activeAppIds.has(app.id);
+        return `
+          <button onclick="toggleApp('${app.id}')" class="text-left p-3.5 rounded-xl border transition-all duration-200 flex items-center justify-between gap-3 ${
+            running
+              ? 'bg-slate-800/90 border-blue-500/60 shadow-md shadow-blue-500/10'
+              : 'bg-slate-900/50 border-slate-800 hover:border-slate-700 hover:bg-slate-900/80'
+          }">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-9 h-9 rounded-lg bg-slate-950/90 border border-slate-800 flex items-center justify-center shrink-0">
+                <i data-lucide="${app.icon}" class="w-4 h-4 ${app.color}"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="text-sm font-semibold text-slate-100 truncate">${app.name}</div>
+                <div class="text-[11px] text-slate-400 truncate">${app.desc}</div>
+              </div>
+            </div>
+            <span class="shrink-0 text-[10px] font-mono uppercase px-2 py-1 rounded-md border ${
+              running
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                : 'bg-slate-800 border-slate-700 text-slate-400'
+            }">${running ? 'RUNNING' : 'LAUNCH'}</span>
+          </button>
+        `;
+      }).join('');
+
+      document.getElementById('active-apps-count').textContent = `${activeAppIds.size} User App${activeAppIds.size === 1 ? '' : 's'} Running`;
+      lucide.createIcons();
+    }
+
+    window.toggleApp = function(appId) {
+      if (activeAppIds.has(appId)) {
+        activeAppIds.delete(appId);
+      } else {
+        activeAppIds.add(appId);
+      }
+      renderAppLauncher();
+      tickSimulator();
+    };
+
+    function getActiveProcessList() {
+      const list = BASE_PROCESSES.map(p => ({
+        ...p,
+        cpu: Math.max(0.1, +(p.cpu + (Math.random() - 0.5) * 0.6).toFixed(1)),
+        disk: Math.max(0, +(p.disk + (Math.random() - 0.5) * 0.4).toFixed(1)),
+      }));
+
+      SIMULATED_APPS.forEach(app => {
+        if (activeAppIds.has(app.id)) {
+          list.push({
+            id: app.id,
+            pid: app.pid,
+            name: app.name,
+            status: 'Running',
+            cpu: Math.max(0.5, +(app.cpu + (Math.random() - 0.5) * 3.8).toFixed(1)),
+            mem: Math.round(app.mem + (Math.random() - 0.5) * 40),
+            disk: Math.max(0, +(app.disk + (Math.random() - 0.5) * 4.2).toFixed(1)),
+            isSystem: false,
+          });
+        }
+      });
+      return list;
+    }
+
+    function renderProcessesTable(processes) {
+      const tbody = document.getElementById('processes-tbody');
+      const filtered = processes
+        .filter(p => p.name.toLowerCase().includes(searchQuery) || String(p.pid).includes(searchQuery))
+        .sort((a, b) => {
+          const valA = a[sortConfig.key];
+          const valB = b[sortConfig.key];
+          if (typeof valA === 'string') {
+            return sortConfig.dir === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
+          }
+          return sortConfig.dir === 'asc' ? valA - valB : valB - valA;
+        });
+
+      tbody.innerHTML = filtered.map(p => `
+        <tr class="hover:bg-slate-800/40 transition-colors">
+          <td class="px-4 py-2.5 font-mono text-xs text-slate-400">${p.pid}</td>
+          <td class="px-4 py-2.5 font-medium text-slate-200 flex items-center gap-2">
+            <span class="w-1.5 h-1.5 rounded-full ${p.isSystem ? 'bg-slate-500' : 'bg-blue-400'}"></span>
+            ${p.name}
+          </td>
+          <td class="px-4 py-2.5">
+            <span class="text-[11px] font-mono px-2 py-0.5 rounded-full ${
+              p.status === 'Running' ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/20' : 'bg-slate-800 text-slate-400'
+            }">${p.status}</span>
+          </td>
+          <td class="px-4 py-2.5 text-right font-mono text-xs ${p.cpu > 15 ? 'text-blue-400 font-semibold' : 'text-slate-300'}">${p.cpu.toFixed(1)}%</td>
+          <td class="px-4 py-2.5 text-right font-mono text-xs ${p.mem > 1500 ? 'text-violet-400 font-semibold' : 'text-slate-300'}">${p.mem.toLocaleString()}</td>
+          <td class="px-4 py-2.5 text-right font-mono text-xs ${p.disk > 10 ? 'text-emerald-400 font-semibold' : 'text-slate-300'}">${p.disk.toFixed(1)}</td>
+          <td class="px-4 py-2.5 text-right no-print">
+            ${p.isSystem
+              ? '<span class="text-[11px] font-mono text-slate-600">System</span>'
+              : `<button onclick="toggleApp('${p.id}')" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 transition">End Task</button>`
+            }
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function tickSimulator() {
+      const processes = getActiveProcessList();
+
+      // Sum CPU, Memory, Disk
+      let totalCpu = processes.reduce((s, p) => s + p.cpu, 0);
+      totalCpu = Math.min(99, Math.max(2, totalCpu));
+
+      // RAM includes OS overhead (~2.3 GB) + process memory
+      let totalMemMb = 2300 + processes.reduce((s, p) => s + p.mem, 0);
+      let ramGb = Math.min(TOTAL_RAM_GB - 0.2, +(totalMemMb / 1024).toFixed(1));
+      let ramPct = Math.min(99, +((ramGb / TOTAL_RAM_GB) * 100).toFixed(1));
+
+      let totalDiskMb = Math.max(0.4, +processes.reduce((s, p) => s + p.disk, 0).toFixed(1));
+      let diskPct = Math.min(100, Math.round((totalDiskMb / 140) * 100));
+
+      let totalProcs = 112;
+      let bgProcs = 101;
+      SIMULATED_APPS.forEach(app => {
+        if (activeAppIds.has(app.id)) {
+          totalProcs += app.procs;
+          bgProcs += app.bgProcs;
+        }
+      });
+
+      currentMetrics = {
+        cpu: +totalCpu.toFixed(1),
+        ramGb,
+        ramPct,
+        diskPct,
+        diskMb: totalDiskMb,
+        totalProcs,
+        bgProcs
+      };
+
+      // Update DOM metrics
+      document.getElementById('metric-cpu').textContent = `${Math.round(currentMetrics.cpu)}%`;
+      document.getElementById('badge-cpu').textContent = currentMetrics.cpu > 60 ? 'HIGH' : currentMetrics.cpu > 25 ? 'MODERATE' : 'IDLE';
+
+      document.getElementById('metric-ram-pct').textContent = `${Math.round(currentMetrics.ramPct)}%`;
+      document.getElementById('metric-ram-gb').textContent = `${currentMetrics.ramGb.toFixed(1)} / ${TOTAL_RAM_GB.toFixed(1)} GB`;
+      document.getElementById('badge-ram').textContent = currentMetrics.ramPct > 80 ? 'PRESSURE' : 'NORMAL';
+
+      document.getElementById('metric-disk-pct').textContent = `${currentMetrics.diskPct}%`;
+      document.getElementById('metric-disk-mb').textContent = `${currentMetrics.diskMb.toFixed(1)} MB/s`;
+
+      document.getElementById('metric-proc-total').textContent = currentMetrics.totalProcs;
+      document.getElementById('metric-proc-bg').textContent = `${currentMetrics.bgProcs} background`;
+
+      // Update history & charts
+      history.cpu.shift(); history.cpu.push(currentMetrics.cpu);
+      history.ram.shift(); history.ram.push(currentMetrics.ramPct);
+      history.disk.shift(); history.disk.push(currentMetrics.diskPct);
+      history.proc.shift(); history.proc.push(currentMetrics.totalProcs);
+
+      cpuChart.update();
+      ramChart.update();
+      diskChart.update();
+      procChart.update();
+
+      renderProcessesTable(processes);
+    }
+
+    /*************************************************************************
+     * 5. COMPARISON MATRIX, CSV EXPORT & DYNAMIC CONCLUSION
+     *************************************************************************/
+    function renderComparisonTable() {
+      const tbody = document.getElementById('comparison-tbody');
+      tbody.innerHTML = comparisonData.map((row, idx) => {
+        const delta = +(row.after - row.before).toFixed(1);
+        const pctDelta = row.before > 0 ? +(((row.after - row.before) / row.before) * 100).toFixed(1) : 0;
+        const deltaSign = delta > 0 ? '+' : '';
+        const deltaColor = delta > 0 ? 'text-amber-400' : delta < 0 ? 'text-emerald-400' : 'text-slate-400';
+
+        return `
+          <tr class="hover:bg-slate-800/30 transition-colors">
+            <td class="px-4 py-3 font-medium text-slate-200 flex items-center gap-2.5">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${row.color}"></span>
+              <span>${row.label} <span class="text-xs font-mono text-slate-500">(${row.unit})</span></span>
+            </td>
+            <td class="px-4 py-2.5">
+              <input type="number" step="0.1" value="${row.before}" onchange="updateComparisonValue(${idx}, 'before', this.value)"
+                class="w-24 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700/80 font-mono text-sm text-blue-300 focus:outline-none focus:border-blue-500" />
+            </td>
+            <td class="px-4 py-2.5">
+              <input type="number" step="0.1" value="${row.after}" onchange="updateComparisonValue(${idx}, 'after', this.value)"
+                class="w-24 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700/80 font-mono text-sm text-violet-300 focus:outline-none focus:border-violet-500" />
+            </td>
+            <td class="px-4 py-3 text-right font-mono text-sm font-semibold ${deltaColor}">
+              ${deltaSign}${delta}
+            </td>
+            <td class="px-4 py-3 text-right font-mono text-sm">
+              <span class="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700/70 ${deltaColor}">
+                ${deltaSign}${pctDelta}%
+              </span>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      updateComparisonChart();
+      updateAutoConclusion();
+    }
+
+    window.updateComparisonValue = function(idx, field, val) {
+      const num = parseFloat(val);
+      comparisonData[idx][field] = isNaN(num) ? 0 : num;
+      renderComparisonTable();
+    };
+
+    function updateComparisonChart() {
+      const cpu = comparisonData.find(r => r.id === 'cpu');
+      const ramPct = comparisonData.find(r => r.id === 'ramPct');
+      const diskPct = comparisonData.find(r => r.id === 'diskPct');
+      const procs = comparisonData.find(r => r.id === 'totalProcs');
+
+      comparisonChart.data.datasets[0].data = [cpu.before, ramPct.before, diskPct.before, procs.before];
+      comparisonChart.data.datasets[1].data = [cpu.after, ramPct.after, diskPct.after, procs.after];
+      comparisonChart.update();
+    }
+
+    function updateAutoConclusion() {
+      const cpu = comparisonData.find(r => r.id === 'cpu');
+      const ramGb = comparisonData.find(r => r.id === 'ramGb');
+      const disk = comparisonData.find(r => r.id === 'diskPct');
+      const procs = comparisonData.find(r => r.id === 'totalProcs');
+
+      const dCpu = (cpu.after - cpu.before).toFixed(1);
+      const dRam = (ramGb.after - ramGb.before).toFixed(1);
+      const dDisk = (disk.after - disk.before).toFixed(1);
+      const dProcs = Math.round(procs.after - procs.before);
+
+      document.getElementById('auto-conclusion-text').innerHTML =
+        `Based on your recorded measurements, executing multiple applications simultaneously increased <strong class="text-blue-400">CPU utilization by ${dCpu >= 0 ? '+' : ''}${dCpu}%</strong> (from ${cpu.before}% to ${cpu.after}%), expanded <strong class="text-violet-400">memory consumption by ${dRam >= 0 ? '+' : ''}${dRam} GB</strong>, shifted <strong class="text-emerald-400">disk activity by ${dDisk >= 0 ? '+' : ''}${dDisk}%</strong>, and added <strong class="text-amber-400">${dProcs >= 0 ? '+' : ''}${dProcs} running processes</strong>. This confirms the hypothesis that concurrent workloads intensify OS scheduler context-switching, working-set RAM allocation, and storage I/O.`;
+    }
+
+    function captureSnapshot(target) {
+      comparisonData.forEach(row => {
+        if (currentMetrics[row.id] !== undefined) {
+          row[target] = currentMetrics[row.id];
+        }
+      });
+      renderComparisonTable();
+      showToast(
+        target === 'before'
+          ? 'Captured current simulator state as Before (Baseline)!'
+          : 'Captured current simulator state as After (Multi-App Load)!',
+        target === 'before' ? 'info' : 'violet'
+      );
+    }
+
+    function exportCSV() {
+      const headers = ['Metric', 'Unit', 'Baseline (Before)', 'Multi-App (After)', 'Absolute Change (Delta)', 'Percentage Change (%Delta)'];
+      const rows = comparisonData.map(r => {
+        const delta = +(r.after - r.before).toFixed(2);
+        const pct = r.before > 0 ? +(((r.after - r.before) / r.before) * 100).toFixed(2) : 0;
+        return [`"${r.label}"`, r.unit, r.before, r.after, delta, `${pct}%`].join(',');
+      });
+      const csv = [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'system-resource-comparison-report.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('CSV Lab Report exported successfully!', 'success');
+    }
+
+    /*************************************************************************
+     * 6. OS PROCEDURE TABS
+     *************************************************************************/
+    const OS_GUIDES = {
+      windows: {
+        title: 'Windows 10 / 11 — Task Manager',
+        shortcut: 'Ctrl + Shift + Esc',
+        steps: [
+          'Close all user applications and wait 2 minutes so background startup tasks settle.',
+          'Press <code class="font-mono text-blue-300 bg-slate-800 px-1.5 py-0.5 rounded">Ctrl + Shift + Esc</code> to launch Task Manager. Click <strong>More details</strong> if in compact mode.',
+          'Navigate to the <strong>Performance</strong> tab to record idle CPU %, Memory (GB & %), Disk Active Time %, and Processes count into the <em>Baseline (Before)</em> column.',
+          'Launch 4–5 applications simultaneously (e.g., Chrome with 10+ tabs, VS Code, Video Editor, Spotify, File Explorer copy).',
+          'Observe the immediate Disk spike during startup, then record steady-state readings under the <em>Multi-App (After)</em> column.'
+        ]
+      },
+      linux: {
+        title: 'Linux — GNOME System Monitor / htop',
+        shortcut: 'htop  (or Super → System Monitor)',
+        steps: [
+          'Close unnecessary GUI programs and open a terminal or <strong>GNOME System Monitor</strong>.',
+          'Run <code class="font-mono text-emerald-300 bg-slate-800 px-1.5 py-0.5 rounded">htop</code> (or <code class="font-mono text-emerald-300 bg-slate-800 px-1.5 py-0.5 rounded">vmstat 1</code>) for live CPU, memory, and process/task counts.',
+          'Record the idle CPU %, RAM usage, Disk I/O (via <code class="font-mono text-emerald-300 bg-slate-800 px-1.5 py-0.5 rounded">iotop</code>), and total Tasks into your <em>Baseline (Before)</em> column.',
+          'Open Firefox/Chromium, LibreOffice, VS Code, and run a file archive command like <code class="font-mono text-emerald-300 bg-slate-800 px-1.5 py-0.5 rounded">tar -czf backup.tar.gz ~/Documents</code>.',
+          'Wait 30–60 seconds and record the updated metrics in the <em>Multi-App (After)</em> column.'
+        ]
+      },
+      macos: {
+        title: 'macOS — Activity Monitor',
+        shortcut: 'Cmd + Space → "Activity Monitor"',
+        steps: [
+          'Quit all open apps (<code class="font-mono text-violet-300 bg-slate-800 px-1.5 py-0.5 rounded">Cmd + Q</code>) and let macOS sit idle for 2 minutes.',
+          'Open Spotlight (<code class="font-mono text-violet-300 bg-slate-800 px-1.5 py-0.5 rounded">Cmd + Space</code>), type <strong>Activity Monitor</strong>, and press Enter.',
+          'Inspect the <strong>CPU</strong>, <strong>Memory</strong>, and <strong>Disk</strong> tabs. Record System + User CPU %, Memory Used, Disk activity, and Process count (visible in the bottom dock).',
+          'Launch Safari with multiple tabs, Xcode/VS Code, Music, and QuickTime or Preview.',
+          'Compare the <em>Memory Pressure</em> graph color (green/yellow/red) and record your <em>Multi-App (After)</em> readings.'
+        ]
+      }
+    };
+
+    function renderOsTab(osKey) {
+      const guide = OS_GUIDES[osKey];
+      document.getElementById('os-tab-content').innerHTML = `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5 pb-4 border-b border-slate-800">
+          <h3 class="text-lg font-bold text-white">${guide.title}</h3>
+          <span class="text-xs font-mono px-3 py-1 rounded-full bg-slate-900 border border-slate-700 text-slate-300 w-fit">Shortcut: ${guide.shortcut}</span>
+        </div>
+        <ol class="space-y-3.5 text-sm text-slate-300">
+          ${guide.steps.map((s, i) => `
+            <li class="flex items-start gap-3">
+              <span class="w-6 h-6 rounded-lg bg-slate-800 border border-slate-700 text-xs font-mono font-bold text-blue-400 flex items-center justify-center shrink-0 mt-0.5">${i + 1}</span>
+              <span class="leading-relaxed">${s}</span>
+            </li>
+          `).join('')}
+        </ol>
+      `;
+    }
+
+    /*************************************************************************
+     * 7. EVENT LISTENERS & BOOTSTRAP
+     *************************************************************************/
+    document.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      initCharts();
+      renderAppLauncher();
+      renderComparisonTable();
+      renderOsTab('windows');
+
+      // Mobile menu toggle
+      document.getElementById('mobile-menu-btn').addEventListener('click', () => {
+        document.getElementById('mobile-menu').classList.toggle('hidden');
+      });
+
+      // Preset buttons
+      document.getElementById('btn-mode-idle').addEventListener('click', () => {
+        activeAppIds.clear();
+        renderAppLauncher();
+        tickSimulator();
+        showToast('Switched to Idle (Baseline) mode.', 'info');
+      });
+
+      document.getElementById('btn-mode-load').addEventListener('click', () => {
+        activeAppIds = new Set(['browser', 'ide', 'video', 'music']);
+        renderAppLauncher();
+        tickSimulator();
+        showToast('Switched to Multi-App Load mode!', 'violet');
+      });
+
+      // Snapshot buttons
+      document.getElementById('btn-capture-before').addEventListener('click', () => captureSnapshot('before'));
+      document.getElementById('btn-capture-after').addEventListener('click', () => captureSnapshot('after'));
+
+      // Comparison actions
+      document.getElementById('btn-reset-sample').addEventListener('click', () => {
+        comparisonData = JSON.parse(JSON.stringify(SAMPLE_COMPARISON));
+        renderComparisonTable();
+        showToast('Reset comparison table to sample lab data.', 'info');
+      });
+      document.getElementById('btn-export-csv').addEventListener('click', exportCSV);
+
+      // Process table search
+      document.getElementById('process-search').addEventListener('input', (e) => {
+        searchQuery = e.target.value.trim().toLowerCase();
+        renderProcessesTable(getActiveProcessList());
+      });
+
+      // Process table sorting
+      document.querySelectorAll('th[data-sort]').forEach(th => {
+        th.addEventListener('click', () => {
+          const key = th.getAttribute('data-sort');
+          if (sortConfig.key === key) {
+            sortConfig.dir = sortConfig.dir === 'asc' ? 'desc' : 'asc';
+          } else {
+            sortConfig.key = key;
+            sortConfig.dir = 'desc';
+          }
+          document.querySelectorAll('.sort-ind').forEach(el => el.textContent = '');
+          th.querySelector('.sort-ind').textContent = sortConfig.dir === 'asc' ? ' ↑' : ' ↓';
+          renderProcessesTable(getActiveProcessList());
+        });
+      });
+
+      // OS procedure tabs
+      document.querySelectorAll('.os-tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.os-tab-btn').forEach(b => {
+            b.classList.remove('border-blue-500', 'text-blue-400', 'bg-slate-800/40');
+            b.classList.add('border-transparent', 'text-slate-400');
+          });
+          btn.classList.add('border-blue-500', 'text-blue-400', 'bg-slate-800/40');
+          btn.classList.remove('border-transparent', 'text-slate-400');
+          renderOsTab(btn.getAttribute('data-os'));
+        });
+      });
+
+      // Initial tick & 1-second live interval
+      tickSimulator();
+      setInterval(tickSimulator, 1000);
+    });
+  </script>
+</body>
+</html>
